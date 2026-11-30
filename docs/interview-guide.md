@@ -82,6 +82,9 @@ Use a real work example first if you have one. This one works as a supporting st
 - Measure first: `SET STATISTICS IO, TIME ON` and the actual execution plan.
 - The legacy extract did a clustered index scan of 75,000 rows on every incremental run. A covering index on `(LAST_MODIFIED, MATTER_ID)` turned it into a seek.
 - Mention the trade-off: the extra index costs a little on every write. If it's a vendor database where you can't add indexes, the alternatives are Change Tracking or reading from a replica.
+- **Linked servers** (`database/perf/linked_server_openquery.sql`): SQL Server only pushes a filter across the link if
+  it can translate it. A local function in the WHERE clause made 75,436 rows cross instead of 7,675. `OPENQUERY`, or
+  `EXEC ... AT` with real parameters for incremental copies, runs the query at the source. ODBC sources make this matter more.
 - Other examples in the code:
   - Avoiding `@p IS NULL OR col >= @p` (it prevents seeks)
   - Set-based MERGE instead of loops

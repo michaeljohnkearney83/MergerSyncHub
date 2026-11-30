@@ -16,7 +16,7 @@ keep the "why" comments.
 
 | Path | Purpose |
 |---|---|
-| `database/` | Numbered SQL scripts 01–08 (07: read-only reporting login; 08: billing feed, create-if-missing so it keeps data), `setup.ps1`, `perf/` indexing demo, `demo/` change simulator and `new-billing-export.ps1` |
+| `database/` | Numbered SQL scripts 01–08 (07: read-only reporting login; 08: billing feed, create-if-missing so it keeps data), `setup.ps1`, `perf/` indexing and linked server (`OPENQUERY`) demos, `demo/` change simulator and `new-billing-export.ps1` |
 | `src/Libraries/SyncHub.Core` | Pure logic, no I/O: models, mappers, validation, name normalisation, duplicate matching; `Sources/Billing` (XSD contract, `BillExportReader`, `BillMapper`) |
 | `src/Services/SyncHub.Worker` | .NET BackgroundService: incremental sync → SqlBulkCopy staging → set-based MERGE; billing file feed over SFTP (`BillingFeedService`, `SftpBillingFileStore`) |
 | `src/Services/SyncHub.SupportApi` | Minimal API behind the dashboard; JWT bearer auth with role policies |

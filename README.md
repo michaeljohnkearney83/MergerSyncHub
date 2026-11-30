@@ -136,7 +136,7 @@ tests/           SyncHub.Tests, SyncHub.IntegrationTests
 | Path | What it is |
 |---|---|
 | `database/` | SQL scripts: both databases, schemas, stored procedures, reporting layer, read-only reporting login, billing feed (`08`), plus `setup.ps1` |
-| `database/perf/` | Before-and-after indexing demo on the legacy extract query |
+| `database/perf/` | Before-and-after indexing demo on the legacy extract query; linked server demo: how many rows cross the link with four-part names, `OPENQUERY` and `EXEC ... AT` |
 | `database/demo/` | Scripts that simulate users editing records in Firm A, and finance dropping a bill export on SFTP |
 | `src/Libraries/SyncHub.Core` | Pure logic: models, mappers, validation, name normalisation, duplicate matching |
 | `src/Services/SyncHub.Worker` | The integration engine (.NET 10 worker service) |
@@ -403,7 +403,8 @@ How it fits together:
 6. **Incremental sync.** Run `database/demo/simulate_firmA_changes.sql`. The next Firm A run reads only
    the changed rows, and the new "keyed in wrong" matter appears as an exception.
 7. **Performance.** Run `database/perf/firmA_incremental_extract.sql` with the actual execution plan on:
-   a clustered index scan becomes an index seek.
+   a clustered index scan becomes an index seek. Then `database/perf/linked_server_openquery.sql`: through a linked
+   server, the same question moves 1, 75,436 or 7,675 rows across the link depending on how it's written.
 8. **Reporting.** Show the SSRS exceptions report and the Power BI overview, including **View as** a
    UK-only user for row-level security.
 9. **Billing feed.** Run `.\database\demo\new-billing-export.ps1 -IncludeBadBills`. On the next cycle the file
