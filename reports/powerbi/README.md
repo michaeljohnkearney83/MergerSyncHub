@@ -90,26 +90,88 @@ client list isn't visible either):
 
 ## 4. Pages (build in Power BI Desktop)
 
-**Page 1: Combined Firm Overview**
-- Cards: `Unique Clients`, `Shared Clients (Both Firms)`, `Open Matters`, `Matters Opened YTD (Financial)`
-- Clustered bar: `Total Matters` by `DimPracticeArea[PracticeArea]`, legend `DimFirm[FirmName]`
-  → shows how the two firms' practices complement each other
-- Line chart: `Matters Opened` by `DimDate[YearMonth]`, legend `DimFirm[FirmName]`
-- Table: top 20 `DimClient[MasterClientName]` by `Total Matters`, with `GroupSpansFirms`
-- Slicers: `DimFirm[FirmName]`, `DimDate[FinancialYear]`, `DimClient[Country]`
+Two pages, built by hand: about 45 minutes the first time. Everything you need is already in the model; you're only
+placing visuals. Menu names are from current Power BI Desktop; if one has moved, the search box at the top finds it.
 
-**Page 2: Data Quality**
-- Cards: `Data Quality Score`, `Open Exceptions (Latest)`, `Pending Duplicate Reviews (Latest)`, `Unmapped Matters %`
-- Line chart: `FactDataQualityDaily[OpenExceptions]` by `SnapshotDate`, legend `FirmName`
-  (fills in over the days the worker runs)
-- Matrix: `DimPracticeArea[PracticeArea]` × `DimFirm[FirmName]` with `Total Matters`. The `Unmapped`
-  row shows exactly what the Mappings tab in the dashboard fixes.
+**Before you start**
+- Open **`MergerSyncHub.pbip`**, not the `.pbix` next to it. Ctrl+S saves whichever file is open, and only the
+  `.pbip` is in Git.
+- **Home → Refresh** (section 1), so the visuals show current data.
+- You'll use three panes on the right: **Visualizations** (choose a visual, then **Build visual** to drop fields into
+  its wells, or **Format visual** to style it), **Data** (the tables and the `_Measures` folders) and **Filters**.
+- Every number comes from a **measure** in `_Measures`. This model has *implicit measures* switched off, so dragging a
+  raw numeric column into a chart's values won't work. That's deliberate: everyone uses the same tested calculation.
 
-`Shared Clients (Both Firms)` stays blank until a data steward confirms a cross-firm duplicate pair in the
-support dashboard and the reporting tables reload.
+### Page 1: Combined Firm Overview
 
-Save with **Ctrl+S** while the `.pbip` is open. (A `.pbix` saved alongside is ignored by git: it's a binary
-copy of the same model with the data inside.)
+1. **Name the page.** Double-click the **Page 1** tab at the bottom and type `Combined Firm Overview`.
+2. **Title.** **Insert → Text box**, type `Combined Firm Overview`, size about 20, and place it across the top.
+3. **Four headline cards.** Click an empty part of the canvas, then **Card** in Visualizations. In Data, open
+   **`_Measures` → Clients** and drag **Unique Clients** onto the card's **Fields** well. Resize it to a small box.
+   Copy and paste the card (Ctrl+C, Ctrl+V) three times. On each copy, remove the field and drag in another measure:
+   **Shared Clients (Both Firms)**, **Open Matters** and **Matters Opened YTD (Financial)**.
+   Line the four cards up under the title (**Format → Align → Distribute horizontally**).
+   *Shared Clients* shows blank until a data steward confirms a cross-firm duplicate in the dashboard and the
+   reporting tables reload (every 5 minutes).
+4. **Three slicers** down the left. **Slicer** visual, then the field:
+   - `DimFirm` → **FirmName**. In **Format visual → Slicer settings**, choose **Tile** style for two buttons.
+   - `DimDate` → **FinancialYear**, as a **Dropdown**.
+   - `DimClient` → **Country**, as a **Dropdown**.
+5. **Practice mix bar chart.** **Clustered bar chart**:
+   - **Y-axis:** `DimPracticeArea` → **PracticeArea**
+   - **X-axis:** `_Measures` → **Total Matters**
+   - **Legend:** `DimFirm` → **FirmName**
+
+   Sort it biggest first (the visual's **…** menu → **Sort axis → Total Matters**, descending).
+   It shows how the two firms' practices complement each other, and the **Unmapped** bar is what the dashboard's
+   Mappings tab fixes.
+6. **Trend line chart.** **Line chart**:
+   - **X-axis:** `DimDate` → **YearMonth** (text like `2026-11`, so it sorts in order)
+   - **Y-axis:** **Matters Opened**
+   - **Legend:** **FirmName**
+
+   Then **…** → **Sort axis → YearMonth**, ascending.
+7. **Top 20 clients table.** **Table**, with columns `DimClient` → **MasterClientName**, `DimClient` →
+   **GroupSpansFirms** and **Total Matters**. To limit it to the top 20: in the **Filters** pane, under *Filters on
+   this visual*, expand **MasterClientName** → **Filter type: Top N** → **Show items: Top 20**, then drag
+   **Total Matters** into **By value** → **Apply filter**.
+   `MasterClientName` is the de-duplicated client: a confirmed duplicate pair counts once, across both firms.
+8. **Try the interactions.** Click a bar for one practice area: the cards, the line and the table all filter to it
+   (cross-filtering). Click it again to clear. To stop a visual reacting, select the bar chart, then
+   **Format → Edit interactions**, and click the ⊘ icon on the visual that should ignore it.
+9. **Check one number against SQL.** With no slicers set, **Total Matters** (hover over the bars and add them up, or
+   add a fifth card temporarily) should match:
+   ```sql
+   SELECT COUNT(*) FROM rpt.FactMatter;   -- as synchub_reporting
+   ```
+   Checking a headline figure against the source is how the client-count bug in section 2 was found.
+10. **Test row-level security on the page.** **Modeling → View as** → tick **FirmAccess** and **Other user** →
+    `uk.partner@example.com` → **OK**. The page now shows Firm A only: the slicer has one firm, the bars one colour.
+    Try `us.partner@example.com`, then **Stop viewing**.
+
+### Page 2: Data Quality
+
+Add a page with the **+** next to the tabs, and name it `Data Quality`.
+
+1. **Four cards** (from `_Measures` → **Data quality**): **Data Quality Score**, **Open Exceptions (Latest)**,
+   **Pending Duplicate Reviews (Latest)** and **Unmapped Matters %**.
+2. **Exceptions over time.** **Line chart**:
+   - **X-axis:** `FactDataQualityDaily` → **SnapshotDate**
+   - **Y-axis:** **Open Exceptions (Latest)**
+   - **Legend:** `DimFirm` → **FirmName**
+
+   Why the *Latest* measure works per day: the table is a daily **snapshot**, so its rows must never be summed across
+   days. On a date axis each point is one day, and "latest" within one day is that day. The chart fills in as the
+   worker runs over several days.
+3. **Practice-area matrix.** **Matrix**: **Rows** `DimPracticeArea` → **PracticeArea**, **Columns** `DimFirm` →
+   **FirmName**, **Values** **Total Matters**. Then **Format visual → Cell elements → Background colour → On**, so the
+   big numbers stand out. The **Unmapped** row is exactly what the dashboard's Mappings tab fixes: map a code there,
+   wait for the reporting refresh, then **Home → Refresh** and watch the row shrink.
+
+### Save and see the change in Git
+
+**Ctrl+S.** The pages are saved as text in the `MergerSyncHub.Report` folder next to the model, so `git status`
+shows the report as changed files that can be reviewed and committed like code.
 
 ## 5. Publish and refresh
 
