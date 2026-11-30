@@ -1,0 +1,133 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.14.0/schema.json",
+  "name": "1d0e4a3e8b1553fc0dce",
+  "position": {
+    "x": 1073.4293948126801,
+    "y": 355.96541786743512,
+    "z": 10,
+    "height": 507.20461095100859,
+    "width": 475.85014409221895,
+    "tabOrder": 10
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "DimClient"
+                    }
+                  },
+                  "Property": "MasterClientName"
+                }
+              },
+              "queryRef": "DimClient.MasterClientName",
+              "nativeQueryRef": "MasterClientName"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "DimClient"
+                    }
+                  },
+                  "Property": "GroupSpansFirms"
+                }
+              },
+              "queryRef": "DimClient.GroupSpansFirms",
+              "nativeQueryRef": "GroupSpansFirms"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "Total Matters"
+                }
+              },
+              "queryRef": "_Measures.Total Matters",
+              "nativeQueryRef": "Total Matters"
+            }
+          ]
+        }
+      },
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Column": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "DimClient"
+                  }
+                },
+                "Property": "MasterClientName"
+              }
+            },
+            "direction": "Descending"
+          }
+        ]
+      }
+    },
+    "drillFilterOtherVisuals": true
+  },
+  "filterConfig": {
+    "filters": [
+      {
+        "name": "bc60220c3014b0d47569",
+        "ordinal": 0,
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "DimClient"
+              }
+            },
+            "Property": "MasterClientName"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "61c2e000688983277ee0",
+        "ordinal": 1,
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "DimClient"
+              }
+            },
+            "Property": "GroupSpansFirms"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "0b55caa13ba31d660206",
+        "ordinal": 2,
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "_Measures"
+              }
+            },
+            "Property": "Total Matters"
+          }
+        },
+        "type": "Advanced"
+      }
+    ],
+    "filterSortOrder": "Custom"
+  }
+}

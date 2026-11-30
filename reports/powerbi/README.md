@@ -58,6 +58,10 @@ Two measures differ from a first draft, for reasons worth knowing:
   firm through `DimClient[Source]` with `TREATAS`.
 - **Financial YTD doesn't use `TOTALYTD(..., "31/3")`.** That year-end string is read through the model's culture
   (`en-US` here), where `31/3` isn't a date. The measure uses `DimDate[FinancialYear]` instead, so it works in any locale.
+- **Financial YTD stops at today.** It first took "up to" as the last date in the filter context. When `DimDate`
+  became a rolling calendar kept two years ahead, that meant FY2028/29 with no filters applied, and the card went blank.
+  It now uses the earlier of that date and `TODAY()`. Found while building the overview page, and checked against SQL
+  (4,444 matters opened in FY2026/27 to date; 5,031 for FY2025/26 when that year is selected).
 
 ## 3. Row-level security
 

@@ -1,0 +1,74 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.14.0/schema.json",
+  "name": "063448125b5cfbfbd6a9",
+  "position": {
+    "x": 1235.8072936312749,
+    "y": 163.90844486020794,
+    "z": 2,
+    "height": 150.78534031413611,
+    "width": 313.29842931937168,
+    "tabOrder": 2
+  },
+  "visual": {
+    "visualType": "cardVisual",
+    "query": {
+      "queryState": {
+        "Data": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "Shared Clients (Both Firms)"
+                }
+              },
+              "queryRef": "_Measures.Shared Clients (Both Firms)",
+              "nativeQueryRef": "Shared Clients (Both Firms)"
+            }
+          ]
+        }
+      },
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Measure": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "_Measures"
+                  }
+                },
+                "Property": "Shared Clients (Both Firms)"
+              }
+            },
+            "direction": "Descending"
+          }
+        ],
+        "isDefaultSort": true
+      }
+    },
+    "drillFilterOtherVisuals": true
+  },
+  "filterConfig": {
+    "filters": [
+      {
+        "name": "a8583399efd6ecfcd338",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "_Measures"
+              }
+            },
+            "Property": "Shared Clients (Both Firms)"
+          }
+        },
+        "type": "Advanced"
+      }
+    ]
+  }
+}

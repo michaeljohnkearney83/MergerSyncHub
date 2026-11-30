@@ -32,8 +32,9 @@ table _Measures
 
 	/// Matters opened from 1 April to the latest date in context (UK financial year). Uses DimDate[FinancialYear] rather than TOTALYTD's year-end string, which is read differently in en-GB and en-US.
 	measure 'Matters Opened YTD (Financial)' =
-			VAR UpToDate = MAX ( DimDate[Date] )
-			VAR ThisFinancialYear = MAX ( DimDate[FinancialYear] )
+			
+			VAR UpToDate = MIN ( MAX ( DimDate[Date] ), TODAY () )
+			VAR ThisFinancialYear = CALCULATE ( MAX ( DimDate[FinancialYear] ), DimDate[Date] = UpToDate )
 			RETURN
 			    CALCULATE (
 			        [Matters Opened],
