@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Options;
 using SyncHub.Core.Matching;
 using SyncHub.Core.Models;
+using SyncHub.Core.Sources.Billing;
 using SyncHub.Worker.Data;
 
 namespace SyncHub.Worker.Pipeline;
@@ -11,12 +12,13 @@ namespace SyncHub.Worker.Pipeline;
 /// The stored payload goes through the same mapper and merge as live data.
 /// </summary>
 public sealed class ReplayService(
-    SyncHubRepository repository, MapperRegistry mappers, SyncMetrics metrics, ILogger<ReplayService> logger)
+    SyncHubRepository repository, MapperRegistry mappers, BillMapper bills, SyncMetrics metrics, ILogger<ReplayService> logger)
 {
     /// <summary>
-    /// Replays everything queued, one replay run per source: maps each stored payload again, stages,
-    /// merges clients then matters (so an orphan matter can find a client replayed alongside it) with
-    /// newer-wins on, and records outcomes. A shutdown completes the run as failed instead of leaving it Running.
+    /// Replays everything queued, one replay run per source: maps each stored payload again, stages, merges
+    /// with newer-wins on, and records outcomes. Clients and matters replay together (clients first, so an
+    /// orphan matter can find a client replayed alongside it); bills from the finance feed have their own path.
+    /// A shutdown completes the run as failed instead of leaving it Running.
     /// </summary>
     public async Task RunAsync(CancellationToken ct)
     {
@@ -32,53 +34,18 @@ public sealed class ReplayService(
                 ["CorrelationId"] = correlationId
             });
 
+            var items = group.ToList();
             var runId = await repository.StartRunAsync(group.Key, "Replay", correlationId);
-            logger.LogInformation("Replay run {SyncRunId}: {Count} item(s)", runId, group.Count());
+            logger.LogInformation("Replay run {SyncRunId}: {Count} item(s)", runId, items.Count);
 
             try
             {
-                var mapper = mappers.For(group.Key);
-                var clients = new List<StagedClient>();
-                var matters = new List<StagedMatter>();
-                int clientFailed = 0, matterFailed = 0;
+                var failed = group.Key == bills.Source
+                    ? await ReplayBillsAsync(runId, items, ct)
+                    : await ReplayClientsAndMattersAsync(runId, group.Key, items, ct);
 
-                foreach (var item in group)
-                {
-                    if (item.Entity == Entities.Client)
-                    {
-                        var r = mapper.MapClient(item.SourceKey, item.Payload);
-                        if (r.IsSuccess) clients.Add(r.Value!);
-                        else { clientFailed++; await FailAgainAsync(runId, item, r.ErrorType!, r.ErrorMessage!); }
-                    }
-                    else
-                    {
-                        var r = mapper.MapMatter(item.SourceKey, item.Payload);
-                        if (r.IsSuccess) matters.Add(r.Value!);
-                        else { matterFailed++; await FailAgainAsync(runId, item, r.ErrorType!, r.ErrorMessage!); }
-                    }
-                }
-
-                // Stage and merge clients before matters so an orphan can find its client in the same replay
-                var stagedClients = await repository.BulkStageClientsAsync(runId, clients, ct);
-                var clientMerge = await repository.MergeAsync(Entities.Client, runId, isReplay: true);
-                var stagedMatters = await repository.BulkStageMattersAsync(runId, matters, ct);
-                var matterMerge = await repository.MergeAsync(Entities.Matter, runId, isReplay: true);
-
-                var clientCount = group.Count(i => i.Entity == Entities.Client);
-                var matterCount = group.Count() - clientCount;
-                await repository.SaveEntityResultAsync(runId, new EntitySyncResult(Entities.Client, null, clientCount,
-                    stagedClients, clientMerge.Inserted, clientMerge.Updated, clientFailed + clientMerge.Failed));
-                await repository.SaveEntityResultAsync(runId, new EntitySyncResult(Entities.Matter, null, matterCount,
-                    stagedMatters, matterMerge.Inserted, matterMerge.Updated, matterFailed + matterMerge.Failed));
-
-                var failed = clientFailed + matterFailed + matterMerge.Failed;
                 var status = failed > 0 ? "SucceededWithErrors" : "Succeeded";
                 await repository.CompleteRunAsync(runId, status, null);
-
-                metrics.RecordsReplayed(group.Key, Entities.Client, "resolved", stagedClients);
-                metrics.RecordsReplayed(group.Key, Entities.Client, "failed_again", clientFailed);
-                metrics.RecordsReplayed(group.Key, Entities.Matter, "resolved", stagedMatters - matterMerge.Failed);
-                metrics.RecordsReplayed(group.Key, Entities.Matter, "failed_again", matterFailed + matterMerge.Failed);
                 metrics.ReplayCompleted(group.Key, status);
                 logger.LogInformation("Replay run {SyncRunId} finished: {Status} ({Failed} still failing)", runId, status, failed);
             }
@@ -96,6 +63,83 @@ public sealed class ReplayService(
                 metrics.ReplayCompleted(group.Key, "Failed");
             }
         }
+    }
+
+    /// <summary>Replays queued clients and matters for one source: clients are merged first so orphan matters can find them.</summary>
+    /// <returns>How many items still fail.</returns>
+    private async Task<int> ReplayClientsAndMattersAsync(long runId, string source, IReadOnlyList<ReplayItem> items, CancellationToken ct)
+    {
+        var mapper = mappers.For(source);
+        var clients = new List<StagedClient>();
+        var matters = new List<StagedMatter>();
+        int clientFailed = 0, matterFailed = 0;
+
+        foreach (var item in items)
+        {
+            if (item.Entity == Entities.Client)
+            {
+                var r = mapper.MapClient(item.SourceKey, item.Payload);
+                if (r.IsSuccess) clients.Add(r.Value!);
+                else { clientFailed++; await FailAgainAsync(runId, item, r.ErrorType!, r.ErrorMessage!); }
+            }
+            else
+            {
+                var r = mapper.MapMatter(item.SourceKey, item.Payload);
+                if (r.IsSuccess) matters.Add(r.Value!);
+                else { matterFailed++; await FailAgainAsync(runId, item, r.ErrorType!, r.ErrorMessage!); }
+            }
+        }
+
+        // Stage and merge clients before matters so an orphan can find its client in the same replay
+        var stagedClients = await repository.BulkStageClientsAsync(runId, clients, ct);
+        var clientMerge = await repository.MergeAsync(Entities.Client, runId, isReplay: true);
+        var stagedMatters = await repository.BulkStageMattersAsync(runId, matters, ct);
+        var matterMerge = await repository.MergeAsync(Entities.Matter, runId, isReplay: true);
+
+        var clientCount = items.Count(i => i.Entity == Entities.Client);
+        var matterCount = items.Count - clientCount;
+        await repository.SaveEntityResultAsync(runId, new EntitySyncResult(Entities.Client, null, clientCount,
+            stagedClients, clientMerge.Inserted, clientMerge.Updated, clientFailed + clientMerge.Failed));
+        await repository.SaveEntityResultAsync(runId, new EntitySyncResult(Entities.Matter, null, matterCount,
+            stagedMatters, matterMerge.Inserted, matterMerge.Updated, matterFailed + matterMerge.Failed));
+
+        metrics.RecordsReplayed(source, Entities.Client, "resolved", stagedClients);
+        metrics.RecordsReplayed(source, Entities.Client, "failed_again", clientFailed);
+        metrics.RecordsReplayed(source, Entities.Matter, "resolved", stagedMatters - matterMerge.Failed);
+        metrics.RecordsReplayed(source, Entities.Matter, "failed_again", matterFailed + matterMerge.Failed);
+        return clientFailed + matterFailed + matterMerge.Failed;
+    }
+
+    /// <summary>
+    /// Replays queued bills from the finance feed: the same mapper and merge as a live file. A bill dead-lettered
+    /// without a bill number (key "file#position") is tracked under its number once support adds one, so its old
+    /// dead letter is closed here rather than left in the queue.
+    /// </summary>
+    /// <returns>How many bills still fail.</returns>
+    private async Task<int> ReplayBillsAsync(long runId, IReadOnlyList<ReplayItem> items, CancellationToken ct)
+    {
+        var staged = new List<StagedBill>();
+        var failed = 0;
+
+        foreach (var item in items)
+        {
+            var r = bills.MapBill(item.SourceKey, item.Payload);
+            if (!r.IsSuccess) { failed++; await FailAgainAsync(runId, item, r.ErrorType!, r.ErrorMessage!); continue; }
+
+            staged.Add(r.Value!);
+            if (r.Value!.SourceBillKey != item.SourceKey)
+                await repository.SupersedeDeadLetterAsync(item.DeadLetterId,
+                    $"Replayed as bill {r.Value.SourceBillKey} in sync run {runId}; any further problem shows under that bill number.");
+        }
+
+        var stagedCount = await repository.BulkStageBillsAsync(runId, staged, ct);
+        var merge = await repository.MergeBillsAsync(runId);
+        await repository.SaveEntityResultAsync(runId, new EntitySyncResult(Entities.Bill, null, items.Count,
+            stagedCount, merge.Inserted, merge.Updated, failed + merge.Failed));
+
+        metrics.RecordsReplayed(bills.Source, Entities.Bill, "resolved", stagedCount - merge.Failed);
+        metrics.RecordsReplayed(bills.Source, Entities.Bill, "failed_again", failed + merge.Failed);
+        return failed + merge.Failed;
     }
 
     /// <summary>Logs a replayed record that still fails, and updates its dead letter with the new error.</summary>

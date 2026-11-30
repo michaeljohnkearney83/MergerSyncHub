@@ -41,4 +41,14 @@ public static class MapErrorTypes
     public const string MissingMatterNumber = "MissingMatterNumber";
     public const string InvalidDate = "InvalidDate";
     public const string CloseDateBeforeOpenDate = "CloseDateBeforeOpenDate";
+
+    // Bills (finance feed)
+    public const string MissingBillNumber = "MissingBillNumber";
+    public const string MissingMatterReference = "MissingMatterReference";
+    public const string InvalidAmount = "InvalidAmount";
+    public const string UnsupportedCurrency = "UnsupportedCurrency";
+    public const string InvalidStatus = "InvalidStatus";
+    public const string BillTotalMismatch = "BillTotalMismatch";
+    public const string OverPaid = "OverPaid";
+    public const string PaymentStatusMismatch = "PaymentStatusMismatch";
 }

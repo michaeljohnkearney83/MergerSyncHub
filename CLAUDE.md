@@ -16,15 +16,15 @@ keep the "why" comments.
 
 | Path | Purpose |
 |---|---|
-| `database/` | Numbered SQL scripts 01–07 (07: read-only reporting login), `setup.ps1`, `perf/` indexing demo, `demo/` change simulator |
-| `src/Libraries/SyncHub.Core` | Pure logic, no I/O: models, mappers, validation, name normalisation, duplicate matching |
-| `src/Services/SyncHub.Worker` | .NET BackgroundService: incremental sync → SqlBulkCopy staging → set-based MERGE |
+| `database/` | Numbered SQL scripts 01–08 (07: read-only reporting login; 08: billing feed, create-if-missing so it keeps data), `setup.ps1`, `perf/` indexing demo, `demo/` change simulator and `new-billing-export.ps1` |
+| `src/Libraries/SyncHub.Core` | Pure logic, no I/O: models, mappers, validation, name normalisation, duplicate matching; `Sources/Billing` (XSD contract, `BillExportReader`, `BillMapper`) |
+| `src/Services/SyncHub.Worker` | .NET BackgroundService: incremental sync → SqlBulkCopy staging → set-based MERGE; billing file feed over SFTP (`BillingFeedService`, `SftpBillingFileStore`) |
 | `src/Services/SyncHub.SupportApi` | Minimal API behind the dashboard; JWT bearer auth with role policies |
 | `src/Mocks/FirmB.MockApi` | "Other firm" REST API with injected 503s, slow responses and bad records |
 | `src/Mocks/CorpDirectory.Api` | Mock AD / Entra ID: sign-in, RS256 tokens, OIDC discovery + JWKS, joiner/leaver admin API |
 | `src/Libraries/SyncHub.Observability` | `AddObservability()`: OpenTelemetry metrics + logs over OTLP, shared by all four services |
 | `tests/SyncHub.Tests` | xUnit tests for Core (mappers, matching, UK time conversion) |
-| `tests/SyncHub.IntegrationTests` | Needs Docker: Support API in memory (`WebApplicationFactory`, test-signed JWTs) + real procs in a Testcontainers SQL Server |
+| `tests/SyncHub.IntegrationTests` | Needs Docker: Support API in memory (`WebApplicationFactory`, test-signed JWTs) + real procs in a Testcontainers SQL Server + the billing feed end to end against an `atmoz/sftp` container |
 | `dashboard/` | React + TS (Vite) support dashboard, port 5173 |
 | `directory-admin/` | React + TS (Vite) directory admin centre, port 5174 |
 | `reports/powerbi/` | Power BI project `MergerSyncHub.pbip`: model as TMDL (`MergerSyncHub.SemanticModel/definition/`), 17 measures, `FirmAccess` RLS |
@@ -60,7 +60,12 @@ FirmB.MockApi: stand-ins for Entra ID and Firm B's real system, never deployed) 
   `Properties/launchSettings.json` sets the Development environment so user secrets load.
 - **Target framework is net10.0** (`src/Directory.Build.props`); only .NET 10/11 runtimes are installed.
 - Ports: FirmB mock 5070, **Support API 5081** (5080 is taken by another container; the dashboard's
-  `.env.local` points at 5081), directory 5090, dashboard 5173, directory admin 5174.
+  `.env.local` points at 5081), directory 5090, dashboard 5173, directory admin 5174, finance SFTP **2222**.
+- **Billing feed** (off by default, `BillingFeed:Enabled`): the SFTP server is compose service `finance-sftp` in profiles
+  `app` and `billing` (`docker compose --profile billing up -d` on its own), user `finance`, password `SFTP_PASSWORD` in `.env`,
+  folders bind-mounted from `./sftp/{incoming,archive,failed}` (Git-ignored). For `dotnet run`, enable it with
+  `set-local-secrets.ps1 -SftpPassword`. An existing database needs `08_billing.sql` run once (it keeps data).
+  Demo files: `database/demo/new-billing-export.ps1` (`-IncludeBadBills`, `-BreakControlTotals`).
 - **Monitoring** is the compose profile `monitoring` (`docker compose --profile monitoring up -d`):
   Grafana **3033**, Prometheus 9090, Loki 3100, collector OTLP **14317** (gRPC) / 14318. Ports 3000 and
   4317/4318 belong to the video downloader's `otel-lgtm` container. Never point anything at them.
@@ -111,6 +116,11 @@ To add one script, run it alone: `sqlcmd -S "localhost,14333" -U sa -P '<pw>' -C
 - **SQL-backed gauges** (dead letters, reconciliation, stuck runs) come from `ops.usp_GetHealthSnapshot` +
   `usp_GetReconciliation`, read by `HealthSnapshotService` and held in `SyncMetrics`. Gauge callbacks never query SQL.
   A snapshot older than 3 intervals is dropped, so the gauges vanish rather than report stale values.
+- **File feeds** (billing): a broken contract (not XML, XSD, control totals) rejects the whole file to `failed/`; a bill that
+  breaks a business rule is dead-lettered and the rest load. XML is read with `DtdProcessing.Prohibit` and no `XmlResolver`
+  (XXE). A file is moved only after the database work commits; `ops.FileIngest` (SHA-256) stops a file loading twice.
+  Bills use newer-wins on **every** load (the export stamps UTC), unlike Firm A. Money is `decimal(19,2)`, totals compared
+  exactly. The contract is `Core/Sources/Billing/BillExport.xsd` (an embedded resource); a v2 contract gets a new namespace.
 - **Replays** have their own counters (`synchub.replay.*`); never route them through `RunCompleted`, which would
   reset `time_since_success` and hide a stopped scheduled sync.
 - **Dashboard:** edit `monitoring/grafana/make_dashboard.py`, then regenerate `dashboards/synchub.json` from it.
@@ -202,7 +212,8 @@ To add one script, run it alone: `sqlcmd -S "localhost,14333" -U sa -P '<pw>' -C
   dashboard query runs. Panels for rejections, step failures and Polly retries stay empty until one happens.
   The OTLP exporter's own calls show up as HttpClient metrics to port 14317; Firm B panels filter on port 5070.
 - Reports: the Power BI semantic model is built and verified against SQL (26 Nov 2026); its report pages are a
-  hand-built step (guide section 4). SSRS is still a build guide (no .rdl yet).
+  hand-built step (guide section 4). SSRS is still a build guide (no .rdl yet). Bills (`core.Bill`) aren't in the `rpt`
+  star schema or the reconciliation yet (a file's control totals are its reconciliation).
 
 ## Git workflow
 

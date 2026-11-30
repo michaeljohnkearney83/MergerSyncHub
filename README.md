@@ -33,7 +33,7 @@ failures, correct bad records, replay them, review duplicates and fix mappings, 
 | [Architecture](#architecture) | [Run the tests](#2-run-the-tests) | [Design decisions](#design-decisions-the-why) |
 | [What's in the repo](#whats-in-the-repo) | [Start everything (Docker or by hand)](#3-start-everything) | [Data lifetimes](#data-lifetimes) · [Known limitations](#known-limitations-and-what-id-do-next) |
 | [Full glossary](docs/glossary.md) · [Azure design](docs/azure-architecture.md) · [Azure lab](docs/azure-lab.md) | [Sign in (demo accounts)](#4-sign-in) | [Interview guide](docs/interview-guide.md) |
-| | [10-minute demo](#a-10-minute-demo) | |
+| | [10-minute demo](#a-10-minute-demo) | [Billing feed (SFTP, XML)](#billing-feed-sftp-and-xml) |
 
 ### Key terms
 
@@ -57,6 +57,7 @@ More terms (watermark, look-back, staging, idempotent, orphan matter, roles...) 
 | Web APIs | ASP.NET Core minimal APIs, JWT bearer auth | 10.0 |
 | Data access | Dapper / Microsoft.Data.SqlClient | 2.1.35 / 5.2.2 |
 | Resilience | Microsoft.Extensions.Http.Resilience (Polly) | 8.10 |
+| File feeds | SSH.NET (SFTP client) / `atmoz/sftp:alpine` (local SFTP server) / XML Schema (XSD 1.0) | 2026.0.1 |
 | Database | SQL Server (Docker image `mssql/server:2022-latest`) | 2022 |
 | Front end | React / TypeScript / Vite | 18.3 / 5.6 / 5.4 |
 | Telemetry (services) | OpenTelemetry .NET SDK, OTLP exporter | 1.21.0 |
@@ -134,9 +135,9 @@ tests/           SyncHub.Tests, SyncHub.IntegrationTests
 
 | Path | What it is |
 |---|---|
-| `database/` | SQL scripts: both databases, schemas, stored procedures, reporting layer, read-only reporting login, plus `setup.ps1` |
+| `database/` | SQL scripts: both databases, schemas, stored procedures, reporting layer, read-only reporting login, billing feed (`08`), plus `setup.ps1` |
 | `database/perf/` | Before-and-after indexing demo on the legacy extract query |
-| `database/demo/` | Script that simulates users editing records in Firm A |
+| `database/demo/` | Scripts that simulate users editing records in Firm A, and finance dropping a bill export on SFTP |
 | `src/Libraries/SyncHub.Core` | Pure logic: models, mappers, validation, name normalisation, duplicate matching |
 | `src/Services/SyncHub.Worker` | The integration engine (.NET 10 worker service) |
 | `src/Services/SyncHub.SupportApi` | Minimal API behind the dashboard |
@@ -145,7 +146,7 @@ tests/           SyncHub.Tests, SyncHub.IntegrationTests
 | `directory-admin/` | React admin centre for the directory: add new starters, manage access, disable leavers, audit log |
 | `src/Libraries/SyncHub.Observability` | Shared OpenTelemetry set-up: every service sends metrics and logs to the collector |
 | `tests/SyncHub.Tests` | xUnit unit tests for mapping, validation, time zones and matching |
-| `tests/SyncHub.IntegrationTests` | Security and database tests against the real API and stored procedures (needs Docker) |
+| `tests/SyncHub.IntegrationTests` | Security, database and billing-feed tests against the real API, stored procedures and an SFTP server (needs Docker) |
 | `dashboard/` | React + TypeScript (Vite) support dashboard |
 | `reports/ssrs/` | Step-by-step build of the SSRS exceptions report |
 | `reports/powerbi/` | Power BI project (`MergerSyncHub.pbip`): star schema model, 17 measures and row-level security, stored as text (TMDL) |
@@ -258,6 +259,7 @@ docker compose --profile app --profile monitoring up -d --build
 | `support-web` | `dashboard/` (support dashboard) | 5173 |
 | `firmb-api` | `src/Mocks/FirmB.MockApi` | 5070 |
 | `sync-worker` | `src/Services/SyncHub.Worker` | (none) |
+| `finance-sftp` | SFTP server standing in for Firm A finance ([billing feed](#billing-feed-sftp-and-xml)); also on its own with `--profile billing` | 2222 |
 | `db-init` | `database/` scripts, runs once and exits | (none) |
 
 Names follow `<area>-<kind>` so each API sits next to its web front end; containers are `synchub-<service>`.
@@ -404,6 +406,55 @@ How it fits together:
    a clustered index scan becomes an index seek.
 8. **Reporting.** Show the SSRS exceptions report and the Power BI overview, including **View as** a
    UK-only user for row-level security.
+9. **Billing feed.** Run `.\database\demo\new-billing-export.ps1 -IncludeBadBills`. On the next cycle the file
+   moves from `sftp/incoming` to `sftp/archive`, the good bills load, and three bills appear on the Exceptions tab
+   (*Firm A · Finance*): a total that doesn't add up, a currency the firm doesn't bill in, and an orphan bill.
+   Then run it with `-BreakControlTotals`: the whole file is rejected and moved to `sftp/failed`.
+
+<sub>[↑ Back to top](#merger-sync-hub)</sub>
+
+---
+
+## Billing feed (SFTP and XML)
+
+Firm A's finance system sends a **nightly XML export of bills** to an SFTP server. It's a file-based feed, the most common
+way finance and billing systems exchange data. The worker collects each file, checks it, loads the bills into
+`core.Bill` (linked to the matters already in the hub), and moves the file on.
+
+```
+finance system --writes bills.xml.tmp, renames to bills.xml--> SFTP incoming/
+worker: list *.xml -> download -> SHA-256 already loaded? -> check the file -> map each bill -> stage -> MERGE -> record -> move
+                                                                     |                    |
+                                                    whole file rejected       one bad bill dead-lettered
+                                                    -> failed/                 (the rest load) -> archive/
+```
+
+| Check | Level | If it fails |
+|---|---|---|
+| Well-formed XML; DTDs and external entities refused (XXE) | File | Whole file rejected, moved to `failed/` |
+| Valid against `BillExport.xsd`: shape, types, UTC timestamps, no duplicate bill numbers | File | Whole file rejected |
+| **Control totals**: the header's bill count and total match what arrived (catches a truncated transfer) | File | Whole file rejected |
+| Same content already loaded (SHA-256 in `ops.FileIngest`), even under another name | File | Archived, not loaded again |
+| Fees + disbursements + tax = total, exactly; amounts not negative; at most two decimal places | Bill | Dead letter `BillTotalMismatch` / `InvalidAmount` |
+| Currency the firm bills in (GBP, USD, EUR); paid no more than the total; *Paid* means paid in full | Bill | Dead letter `UnsupportedCurrency` / `OverPaid` / `PaymentStatusMismatch` |
+| The bill's matter is in the hub | Bill | Dead letter `OrphanBill`, re-queued automatically when the matter arrives |
+
+**Why two levels?** A file that breaks the contract means the export itself is wrong, and loading part of it would give
+finance wrong totals: so stop and tell finance. A single bad bill is a data problem: dead-letter it, load the rest, and
+let support fix and replay it, exactly like a bad client or matter.
+
+**Run it locally** (`BillingFeed:Enabled` is off by default; Docker's `sync-worker` turns it on):
+
+```powershell
+docker compose --profile billing up -d          # just the SFTP server (port 2222; password SFTP_PASSWORD in .env)
+.\set-local-secrets.ps1 -Password '<sa password>' -SftpPassword '<SFTP_PASSWORD from .env>'   # enables the feed for dotnet run
+sqlcmd -S "localhost,14333" -U sa -P '<sa password>' -C -I -i database\08_billing.sql   # existing database: add the billing tables (keeps data)
+.\database\demo\new-billing-export.ps1 -IncludeBadBills
+```
+
+Every file is one sync run (*Runs* tab), with a row in `ops.FileIngest`: file name, hash, the export's own id, the control count, and
+bills read, loaded and rejected. Two alerts watch it: **BillingFileMissing** (no file loaded for 26 hours) and **BillingFileRejected**.
+In production the worker would also pin the server's host key (`BillingFeed:HostKeySha256`) and sign in with a key rather than a password.
 
 <sub>[↑ Back to top](#merger-sync-hub)</sub>
 
@@ -419,7 +470,10 @@ How it fits together:
 | **Newer-wins check (`SourceModifiedUtc`), on replays only** | A replay of an old record must never overwrite newer data. Scheduled reads skip it: they always return the source's current state, and Firm A's UK local timestamps repeat an hour when the clocks go back, so comparing them could silently reject a real later edit. |
 | **Dead letters with the raw payload** | One bad record shouldn't stop 75,000 good ones. Keeping the payload means a person can correct and replay it without asking the source team to re-send. |
 | **One open dead letter per record** | Repeated failures increase a counter instead of flooding the queue. |
-| **Self-healing orphans** | Matters that arrive before their client are queued again automatically when the client lands. That removes a common source of support tickets. |
+| **Self-healing orphans** | Matters that arrive before their client are queued again automatically when the client lands. That removes a common source of support tickets. Bills that arrive before their matter work the same way. |
+| **File feeds: reject the file for a broken contract, dead-letter a bad record** | A file that isn't valid XML, breaks the schema or fails its control totals is wrong as a whole, so none of it loads and finance is told. A single bad bill only affects itself. |
+| **A ledger of file hashes** | The same export is never loaded twice, even renamed. The merge is idempotent anyway, so a crash between loading and recording is harmless; the ledger also answers "did last night's file load?" |
+| **Newer-wins on every bill load** | Unlike Firm A's local time, the finance export stamps UTC, so comparing timestamps is safe, and it stops a late or re-sent file overwriting newer figures. |
 | **Mapping and validation in a separate, pure library** | Business rules can be unit tested without a database or network. Replays use exactly the same rules as live data. |
 | **Standard resilience handler** (retry, backoff, jitter, timeouts, circuit breaker) | Transient failures are retried. A down API is not hammered. Permanent errors (400, 401) fail fast. |
 | **Sign-in through a separate directory with signed tokens** | The Support API never sees a password and holds no shared secret: it checks the token's RS256 signature using the directory's published keys (OIDC discovery + JWKS), exactly as it would with Entra ID. |

@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The contract for Firm A finance's nightly bill export (version 1).
+
+  The schema checks the shape of the file and the type of every value. A file that breaks it is
+  rejected whole: a broken contract means the export itself is wrong, so finance is told rather than
+  half a file being loaded. Business rules (totals add up, nothing overpaid, a supported currency) are
+  checked per bill in BillMapper instead, so one bad bill becomes a dead letter and the rest load.
+
+  The version is in the namespace: a v2 export would get a new namespace and schema, so an old
+  reader never silently misreads a new file.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="urn:synchub:finance:bills:v1"
+           xmlns:b="urn:synchub:finance:bills:v1"
+           targetNamespace="urn:synchub:finance:bills:v1"
+           elementFormDefault="qualified">
+
+  <xs:element name="BillExport">
+    <xs:complexType>
+      <xs:sequence>
+        <!-- Control totals: what the finance system says it sent. Checked against what arrived,
+             so a truncated or partly written file can't load as if it were complete. -->
+        <xs:element name="ControlTotals">
+          <xs:complexType>
+            <xs:attribute name="billCount" type="xs:nonNegativeInteger" use="required"/>
+            <xs:attribute name="totalAmount" type="xs:decimal" use="required"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Bill" type="BillType" minOccurs="0" maxOccurs="unbounded"/>
+      </xs:sequence>
+      <xs:attribute name="exportId" type="ExportId" use="required"/>
+      <xs:attribute name="generatedAtUtc" type="UtcDateTime" use="required"/>
+      <xs:attribute name="system" type="xs:string" use="optional"/>
+    </xs:complexType>
+
+    <!-- The same bill twice in one export means the export is broken. -->
+    <xs:unique name="UniqueBillNumber">
+      <xs:selector xpath="b:Bill"/>
+      <xs:field xpath="b:BillNumber"/>
+    </xs:unique>
+  </xs:element>
+
+  <xs:complexType name="BillType">
+    <xs:sequence>
+      <xs:element name="BillNumber" type="xs:string"/>
+      <xs:element name="MatterId" type="xs:string"/>
+      <xs:element name="BillDate" type="xs:date"/>
+      <xs:element name="Currency" type="CurrencyCode"/>
+      <xs:element name="Fees" type="xs:decimal"/>
+      <xs:element name="Disbursements" type="xs:decimal"/>
+      <xs:element name="Tax" type="xs:decimal"/>
+      <xs:element name="Total" type="xs:decimal"/>
+      <xs:element name="AmountPaid" type="xs:decimal"/>
+      <xs:element name="Status" type="BillStatus"/>
+      <xs:element name="LastModifiedUtc" type="UtcDateTime"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:simpleType name="ExportId">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="50"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- ISO 4217 shape (three capital letters). Which currencies the firm accepts is a business rule. -->
+  <xs:simpleType name="CurrencyCode">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[A-Z]{3}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="BillStatus">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Issued"/>
+      <xs:enumeration value="PartPaid"/>
+      <xs:enumeration value="Paid"/>
+      <xs:enumeration value="WrittenOff"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- UTC only (ends in Z): a timestamp without a zone is how local-time bugs start. -->
+  <xs:simpleType name="UtcDateTime">
+    <xs:restriction base="xs:dateTime">
+      <xs:pattern value=".+Z"/>
+    </xs:restriction>
+  </xs:simpleType>
+</xs:schema>

@@ -48,6 +48,7 @@ export function ExceptionsPanel({ user, canFix }: { user: string; canFix: boolea
               <option value="">All sources</option>
               <option value="FirmA">Firm A (UK)</option>
               <option value="FirmB">Firm B (US)</option>
+              <option value="FirmABilling">Firm A finance (bills)</option>
             </select>
             {errorType && <button className="link" onClick={() => setErrorType('')}>Clear error filter ✕</button>}
           </div>

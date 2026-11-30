@@ -34,6 +34,7 @@ Practise this out loud until it takes about 60 seconds. Four beats: the problem,
 |---|---|---|
 | C# / .NET Core, maintainable code | `SyncHub.Worker`, `SyncHub.Core` | Dependency injection, options, background service, pure rules library with unit tests |
 | Integrations, APIs, data exchange | `Connectors.cs`, `SourceSyncService.cs` | Incremental watermark sync from both a database and a paged API |
+| SFTP, XML, file-based ETL, finance/billing data | `BillingFeedService.cs`, `BillExport.xsd`, `08_billing.sql` | Nightly bill export over SFTP: schema and control totals reject a broken file whole, bad bills are dead-lettered, a hash ledger stops double loads |
 | Reliability | `Program.cs` (resilience), merge procedures | Retries with backoff, circuit breaker, idempotent merge, dead letters, replay |
 | SQL Server and T-SQL performance | `04_synchub_procedures.sql`, `database/perf` | Set-based MERGE, SqlBulkCopy, TVPs, covering index for the extract |
 | Third-line support | Dashboard Exceptions tab, correlation ids | Find the failing record, see why, fix the data, replay, all audited |

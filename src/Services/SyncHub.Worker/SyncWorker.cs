@@ -16,6 +16,7 @@ namespace SyncHub.Worker;
 public sealed class SyncCycle(
     IEnumerable<ISourceConnector> connectors,
     SourceSyncService sourceSync,
+    BillingFeedService billing,
     ReplayService replay,
     DuplicateDetectionService duplicates,
     HousekeepingService housekeeping,
@@ -23,13 +24,18 @@ public sealed class SyncCycle(
     SyncMetrics metrics,
     ILogger<SyncCycle> logger)
 {
-    /// <summary>Runs every step of one cycle in order: replay, sync each source, duplicate detection, reporting refresh, purge of old data (staging and run history), health snapshot.</summary>
+    /// <summary>
+    /// Runs every step of one cycle in order: replay, sync each source, the billing file feed (after the sources,
+    /// because bills need their matters), duplicate detection, reporting refresh, purge of old data, health snapshot.
+    /// </summary>
     public async Task RunAsync(CancellationToken ct)
     {
         await StepAsync("Replay queued dead letters", () => replay.RunAsync(ct), ct);
 
         foreach (var connector in connectors)
             await StepAsync($"Sync {connector.Source}", () => sourceSync.SyncAsync(connector, ct), ct);
+
+        await StepAsync("Billing feed", () => billing.RunAsync(ct), ct);
 
         await StepAsync("Duplicate detection", duplicates.RunAsync, ct);
         await StepAsync("Reporting refresh", housekeeping.RefreshReportingIfDueAsync, ct);

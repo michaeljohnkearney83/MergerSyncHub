@@ -44,6 +44,26 @@ groups:
           summary: "The SyncHub worker is not reporting"
           description: "Check the worker process is running and its logs in Loki for a start-up failure."
 
+      - alert: BillingFileMissing
+        # Finance sends one export a night. 26 hours allows for it arriving late without paging every
+        # morning. A file that arrived but was rejected doesn't reset this: only a loaded file does.
+        expr: synchub_files_time_since_last_loaded_seconds > 26 * 3600
+        for: 15m
+        labels:
+          severity: page
+        annotations:
+          summary: "No {{ $labels.source }} file has loaded for {{ $value | humanizeDuration }}"
+          description: "Check finance sent the export (SFTP incoming folder) and ops.FileIngest for a rejected file."
+
+      - alert: BillingFileRejected
+        # The whole file failed its checks (not XML, schema, control totals), so none of it loaded.
+        expr: sum by (source) (increase(synchub_files_processed_total{outcome="rejected"}[1h])) > 0
+        labels:
+          severity: ticket
+        annotations:
+          summary: "{{ $labels.source }}: an export file was rejected"
+          description: "The reason is in ops.FileIngest.Error and the failed sync run; the file is in the SFTP failed folder. Ask finance to correct and resend it."
+
       - alert: CycleStepFailing
         # Catches failures outside a sync run: replay, duplicate detection, reporting refresh,
         # old-data purge, health snapshot, and SQL being down before a run can even start.

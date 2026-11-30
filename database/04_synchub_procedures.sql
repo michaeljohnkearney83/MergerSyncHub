@@ -470,6 +470,13 @@ BEGIN
         DELETE TOP (5000) FROM stg.Client WHERE SyncRunId <= @MaxRunId;
         IF @@ROWCOUNT = 0 BREAK;
     END;
+    -- Bills from the finance feed (08_billing.sql); skipped if that script hasn't been run
+    IF OBJECT_ID(N'stg.Bill') IS NOT NULL
+        WHILE 1 = 1
+        BEGIN
+            DELETE TOP (5000) FROM stg.Bill WHERE SyncRunId <= @MaxRunId;
+            IF @@ROWCOUNT = 0 BREAK;
+        END;
 END;
 GO
 

@@ -21,6 +21,8 @@ the code, dashboard and alerts use. [Back to the README](../README.md)
 | **Fee earner** | The lawyer responsible for the matter, whose time is billed. Firm B calls this the "responsible attorney". | Stored on each matter. |
 | **Practice management system (PMS)** | The firm's core system of record for clients, matters, time and billing (real examples: Aderant, Elite 3E, Intapp). | Firm A's legacy database and Firm B's API are the two systems being merged. |
 | **Conflict check** | Before taking a new matter, the firm checks it doesn't already act against that party. | The reason duplicate detection matters: after a merger the same client may exist in both firms' systems. |
+| **Bill** (invoice) | What the firm sends the client for work on a matter: **fees** (the lawyers' time), **disbursements** (costs paid on the client's behalf, such as court fees or experts) and **tax** (VAT in the UK). | `core.Bill`, loaded from Firm A finance's nightly export. Fees + disbursements + tax must equal the total exactly. |
+| **Finance system** | The firm's billing and accounts system (real examples: Elite 3E, Aderant). Often a separate system from the PMS, exchanging data by file. | Firm A finance sends a nightly XML file of bills over SFTP: source `FirmABilling`. |
 
 ## Integration and support terms
 
@@ -38,8 +40,15 @@ the code, dashboard and alerts use. [Back to the README](../README.md)
 | **Newer wins** | An older version of a record must never overwrite a newer one. | Applies to replays only: a scheduled read is always the source's current state. |
 | **Dead letter** | A record that couldn't be processed, parked with its original data and the reason, so the rest of the batch carries on. (From the postal service: a letter that can't be delivered.) | `ops.DeadLetter`: one row per failing record, with the raw payload, error type and how often it has failed. |
 | **Exception** | The support-facing name for a dead letter: something that needs a person to look at it. | The dashboard's **Exceptions** tab is the dead-letter queue. "Open exceptions" are dead letters in `New` or `ReplayRequested`. |
-| **Error type** | The category of failure. | `MissingClientName`, `MissingClientReference`, `MissingMatterNumber`, `InvalidDate`, `CloseDateBeforeOpenDate`, `OrphanMatter`, `MalformedPayload`. Used to group exceptions on screen, in metrics and in alerts. |
+| **Error type** | The category of failure. | `MissingClientName`, `MissingClientReference`, `MissingMatterNumber`, `InvalidDate`, `CloseDateBeforeOpenDate`, `OrphanMatter`, `MalformedPayload`; for bills, `BillTotalMismatch`, `InvalidAmount`, `UnsupportedCurrency`, `OverPaid`, `PaymentStatusMismatch`, `OrphanBill` and others. Used to group exceptions on screen, in metrics and in alerts. |
 | **Orphan matter** | A matter whose client isn't in the hub (yet). | Dead-lettered, then re-queued automatically when its client arrives. |
+| **Orphan bill** | A bill whose matter isn't in the hub (yet). | The same idea one level down: re-queued automatically when the matter arrives. |
+| **File feed** | An integration where the source drops files rather than offering an API. Common for finance, payroll and banking. | The billing feed: one file is one sync run, recorded in `ops.FileIngest`. |
+| **SFTP** | Secure file transfer over SSH: the usual way businesses exchange files. The server proves who it is with a **host key**; the client signs in with a password or, better, a key. | The local `finance-sftp` container (port 2222). The worker can pin the server's host key fingerprint so an impostor server is refused. |
+| **Control totals** | Figures in a file's header (here, the number of bills and their total) that the receiver checks against what actually arrived. | A mismatch means a truncated or half-written file: the whole file is rejected. |
+| **Schema (XSD)** | The contract for an XML file: which elements, in what order, and of what type. | `BillExport.xsd`. A file that breaks it is rejected whole; the version is in its namespace. |
+| **File ledger** | A record of every file processed and its content hash. | Stops the same file loading twice, even under a different name, and answers "did last night's file arrive?". |
+| **XXE** (XML external entity) | An attack where an XML file defines an entity that makes the reader fetch a URL or read a local file. | Prevented by refusing DTDs entirely when reading exports. |
 | **Payload** | The record exactly as the source sent it (JSON). | Stored on each dead letter, so support can correct it field by field and replay it. |
 | **Replay** | Running a dead letter's (possibly corrected) payload through the same mapping and merge as live data. | Queued from the dashboard, processed by the worker on its next cycle. **Bulk replay** queues every `New` dead letter matching a filter. |
 | **Ignore** | Closing a dead letter as known bad data that won't be fixed. A note is required. | Still counts as explained in reconciliation. |

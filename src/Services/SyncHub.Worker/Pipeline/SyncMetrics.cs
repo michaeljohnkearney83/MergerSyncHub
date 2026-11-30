@@ -19,6 +19,11 @@ namespace SyncHub.Worker.Pipeline;
 ///   * Is the exception queue growing or ageing? synchub.deadletters.open / .oldest_open_age
 ///   * Do source and hub counts disagree? synchub.reconciliation.unexplained
 ///   * Did a run die half-way?     synchub.sync.stuck_runs
+///   * Did last night's finance file arrive?  synchub.files.time_since_last_loaded (the BillingFileMissing alert)
+///   * Was a finance file rejected?           synchub.files.processed by outcome (loaded, rejected, duplicate)
+///
+/// File feeds get their own time-since gauge rather than synchub.sync.time_since_success: a nightly
+/// file is "late" after a day, not after ten minutes, so it needs its own threshold.
 ///
 /// The last three come from SQL (ops.usp_GetHealthSnapshot), read by HealthSnapshotService every
 /// few minutes and kept here as a snapshot. Gauge callbacks run on the exporter's thread every 15s,
@@ -41,6 +46,10 @@ public sealed class SyncMetrics
     private readonly Histogram<double> _cycleDuration;
     private readonly Counter<long> _replayRuns;
     private readonly Counter<long> _replayed;
+    private readonly Counter<long> _files;
+
+    // Last file loaded per file-feed source, seeded with the start time like _lastSuccess.
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _lastFileLoaded = new();
 
     // Latest SQL health snapshot, swapped atomically. Ignored once it is older than _snapshotMaxAge,
     // so a worker that can no longer reach SQL stops reporting stale "all clear" values.
@@ -77,6 +86,11 @@ public sealed class SyncMetrics
         _replayRuns = meter.CreateCounter<long>("synchub.replay.runs", "{run}", "Replay runs, by source and outcome.");
         _replayed = meter.CreateCounter<long>("synchub.replay.records", "{record}",
             "Replayed dead letters, by outcome: resolved or failed_again.");
+
+        _files = meter.CreateCounter<long>("synchub.files.processed", "{file}",
+            "Files from a file feed, by outcome: loaded, rejected or duplicate.");
+        meter.CreateObservableGauge("synchub.files.time_since_last_loaded", ObserveTimeSinceFileLoaded, "s",
+            "Seconds since a file feed last loaded a file.");
 
         meter.CreateObservableGauge("synchub.deadletters.open",
             () => FromSnapshot(h => h.DeadLetters.Select(d => new Measurement<int>(d.OpenCount,
@@ -140,6 +154,19 @@ public sealed class SyncMetrics
             _lastSuccess.TryAdd(source, _startedAt);
     }
 
+    /// <summary>Starts the time-since-last-file gauge for a file feed, so a feed that never delivers still trips the alert.</summary>
+    public void TrackFileSource(string source) => _lastFileLoaded.TryAdd(source, _startedAt);
+
+    /// <summary>Counts a processed file. A <c>loaded</c> file resets time-since-last-loaded for its source.</summary>
+    /// <param name="outcome"><c>loaded</c>, <c>rejected</c> or <c>duplicate</c>.</param>
+    /// <param name="source">The file feed's source name.</param>
+    public void FileProcessed(string source, string outcome)
+    {
+        _files.Add(1, new TagList { { "source", source }, { "outcome", outcome } });
+        if (outcome == "loaded")
+            _lastFileLoaded[source] = _clock.GetUtcNow();
+    }
+
     /// <summary>Counts records read from a source in one run.</summary>
     public void RecordsRead(string source, string entity, int count) =>
         _read.Add(count, new TagList { { "source", source }, { "entity", entity } });
@@ -183,6 +210,14 @@ public sealed class SyncMetrics
 
     /// <summary>Shorthand for a metric label.</summary>
     private static KeyValuePair<string, object?> Tag(string key, object? value) => new(key, value);
+
+    /// <summary>Gauge callback: seconds since each file feed last loaded a file.</summary>
+    private IEnumerable<Measurement<double>> ObserveTimeSinceFileLoaded()
+    {
+        var now = _clock.GetUtcNow();
+        foreach (var (source, at) in _lastFileLoaded)
+            yield return new Measurement<double>((now - at).TotalSeconds, new KeyValuePair<string, object?>("source", source));
+    }
 
     /// <summary>Gauge callback: seconds since each source last synced successfully.</summary>
     private IEnumerable<Measurement<double>> ObserveTimeSinceSuccess()

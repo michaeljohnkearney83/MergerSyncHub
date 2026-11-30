@@ -20,7 +20,11 @@ IF SCHEMA_ID(N'ops')  IS NULL EXEC (N'CREATE SCHEMA ops');
 IF SCHEMA_ID(N'rpt')  IS NULL EXEC (N'CREATE SCHEMA rpt');
 GO
 
-/* Drop in dependency order so the script can be re-run */
+/* Drop in dependency order so the script can be re-run. The billing tables (08_billing.sql) go first:
+   core.Bill references core.Matter. Run 08 again afterwards to recreate them. */
+DROP TABLE IF EXISTS core.Bill;
+DROP TABLE IF EXISTS stg.Bill;
+DROP TABLE IF EXISTS ops.FileIngest;
 DROP PROCEDURE IF EXISTS core.usp_SaveMatchCandidates;
 IF TYPE_ID(N'core.MatchCandidateList') IS NOT NULL DROP TYPE core.MatchCandidateList;
 DROP TABLE IF EXISTS core.ClientMatchCandidate;

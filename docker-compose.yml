@@ -63,6 +63,25 @@ services:
       retries: 12
       start_period: 20s
 
+  # ---------------------------------------------------------------- finance SFTP ("app" and "billing" profiles)
+  # Stands in for Firm A finance's SFTP server: finance drops a nightly XML bill export in incoming/, and the
+  # worker's billing feed loads it and moves it to archive/ (or failed/ if the file is rejected).
+  # The three folders are mounted from ./sftp so you can drop files in and watch them move (Git ignores ./sftp).
+  # For local development without the rest of the app:  docker compose --profile billing up -d
+  finance-sftp:
+    image: atmoz/sftp:alpine
+    container_name: synchub-finance-sftp
+    profiles: ["app", "billing"]
+    restart: unless-stopped
+    # user:password:uid:gid:folders. The password comes from .env, like the SQL Server one.
+    command: ["finance:${SFTP_PASSWORD:-}:1001:1001:incoming,archive,failed"]
+    ports:
+      - "2222:22"   # 22 on the host is often taken; the worker uses BillingFeed:Port 2222 locally
+    volumes:
+      - ./sftp/incoming:/home/finance/incoming
+      - ./sftp/archive:/home/finance/archive
+      - ./sftp/failed:/home/finance/failed
+
   # ---------------------------------------------------------------- application ("app" profile)
 
   db-init:
@@ -130,8 +149,14 @@ services:
         condition: service_completed_successfully
       firmb-api:
         condition: service_started
+      finance-sftp:
+        condition: service_started
     environment:
       <<: *otel
+      BillingFeed__Enabled: "true"
+      BillingFeed__Host: "finance-sftp"
+      BillingFeed__Port: "22"
+      BillingFeed__Password: "${SFTP_PASSWORD:-}"
       ConnectionStrings__SyncHub: "Server=sql,1433;Database=SyncHub;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True;Application Name=SyncHub.Worker"
       ConnectionStrings__FirmA: "Server=sql,1433;Database=FirmA_Legacy;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True;ApplicationIntent=ReadOnly;Application Name=SyncHub.Worker"
       FirmB__BaseUrl: "http://firmb-api:8080/"

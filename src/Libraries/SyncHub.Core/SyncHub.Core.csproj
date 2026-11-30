@@ -1,3 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Pure logic: models, mapping, validation and duplicate matching. No database or HTTP code. -->
+  <ItemGroup>
+    <!-- The finance export's schema travels inside the assembly, so the reader can't run without it. -->
+    <EmbeddedResource Include="Sources\Billing\BillExport.xsd" LogicalName="SyncHub.Core.BillExport.xsd" />
+  </ItemGroup>
 </Project>
