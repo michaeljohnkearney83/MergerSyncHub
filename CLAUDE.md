@@ -33,6 +33,7 @@ keep the "why" comments.
 | `docker/` | `dotnet.Dockerfile` (all four services, `PROJECT` build arg), `web.Dockerfile` (both React apps), `nginx.conf`, `db-init.sh` |
 | `monitoring/` | Collector, Prometheus (+ `alert-rules.yml`), Loki, Alloy (`alloy.alloy`, Faro receiver), Grafana provisioning and `dashboards/synchub.json` |
 | `docs/interview-guide.md` | Maps the project to interview questions; STAR answers |
+| `docs/role-briefing.md` | Briefings on job-spec topics not shown in code: legal finance/billing, Intapp, SOAP, .NET Framework vs .NET, Angular, workflow/BPM, user stories, Azure DevOps |
 | `docs/azure-lab.md` | Hands-on Azure lab for the owner (who does the Azure work by hand): Entra by hand under `-Prefix SyncHubLab`, checked by `-Verify`; Support API against Entra; Bicep what-if/deploy/teardown |
 | `docs/glossary.md` | Plain-English glossary: law-firm terms (client, matter...) and integration terms (dead letter, replay, reconciliation...) |
 | `.claude/agents/sql-reviewer.md` | Read-only subagent that reviews T-SQL and Dapper SQL against the SQL conventions below |

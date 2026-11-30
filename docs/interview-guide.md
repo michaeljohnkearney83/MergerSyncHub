@@ -4,6 +4,9 @@ The project is built to give you a concrete, honest example for each thing the r
 Present it as **a personal project to explore the merger's integration problem**, not commercial work.
 Use it alongside your real work examples, not instead of them.
 
+For the parts of the job spec the project doesn't show in code (law-firm finance and billing, Intapp, SOAP, .NET
+Framework, Angular, workflow/BPM, user stories, Azure DevOps), see the **[role briefing](role-briefing.md)**.
+
 Opening line, if asked what you've been doing to prepare:
 > "I wanted to understand the integration side of the merger properly, so I built a small model of it:
 > two practice management systems, one legacy SQL Server and one REST API, feeding a combined client
