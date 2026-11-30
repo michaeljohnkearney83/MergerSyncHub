@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Options;
 using Polly;
 using SyncHub.Core.Mapping;
+using SyncHub.Core.Sources.Billing;
 using SyncHub.Core.Sources.FirmA;
 using SyncHub.Core.Sources.FirmB;
 using SyncHub.Observability;
@@ -26,6 +27,7 @@ builder.AddObservability("SyncHub.Worker", SyncMetrics.MeterName);
 
 builder.Services.Configure<SyncOptions>(builder.Configuration.GetSection(SyncOptions.Section));
 builder.Services.Configure<FirmBOptions>(builder.Configuration.GetSection(FirmBOptions.Section));
+builder.Services.Configure<BillingFeedOptions>(builder.Configuration.GetSection(BillingFeedOptions.Section));
 builder.Services.AddSingleton(TimeProvider.System);
 
 // Data access
@@ -43,6 +45,15 @@ builder.Services.AddSingleton<DuplicateDetectionService>();
 builder.Services.AddSingleton<HousekeepingService>();
 builder.Services.AddSingleton<HealthSnapshotService>();
 builder.Services.AddScoped<SyncCycle>();
+
+// Billing file feed (SFTP). Scoped: one SFTP connection per cycle, closed when the cycle's scope ends.
+builder.Services.AddSingleton(sp =>
+{
+    var billing = sp.GetRequiredService<IOptions<BillingFeedOptions>>().Value;
+    return new BillMapper(billing.Source, billing.MatterSource);
+});
+builder.Services.AddScoped<IBillingFileStore, SftpBillingFileStore>();
+builder.Services.AddScoped<BillingFeedService>();
 
 // Source connectors
 builder.Services.AddScoped<ISourceConnector, FirmAConnector>();

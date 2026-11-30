@@ -4,12 +4,16 @@ public static class Entities
 {
     public const string Client = "Client";
     public const string Matter = "Matter";
+    /// <summary>A bill (invoice) from a finance system's export.</summary>
+    public const string Bill = "Bill";
 }
 
 public static class SourceSystems
 {
     public const string FirmA = "FirmA";
     public const string FirmB = "FirmB";
+    /// <summary>Firm A's finance system: a nightly XML export of bills, collected over SFTP.</summary>
+    public const string FirmABilling = "FirmABilling";
 }
 
 /// <summary>
@@ -50,4 +54,27 @@ public sealed record StagedMatter(
     DateTime? ClosedOn,
     bool IsOpen,
     DateTime SourceModifiedUtc,
+    string RawPayload);
+
+/// <summary>
+/// A bill after mapping and validation, ready for stg.Bill. MatterSource says which system's matter it
+/// belongs to (a finance system bills the matters of its own firm). SourceFile is the export it came in,
+/// set by the feed rather than the mapper, and null for a replay.
+/// </summary>
+public sealed record StagedBill(
+    string Source,
+    string SourceBillKey,
+    string MatterSource,
+    string SourceMatterKey,
+    string BillNumber,
+    DateTime BillDate,
+    string Currency,
+    decimal FeesAmount,
+    decimal DisbursementsAmount,
+    decimal TaxAmount,
+    decimal TotalAmount,
+    decimal AmountPaid,
+    string Status,
+    DateTime SourceModifiedUtc,
+    string? SourceFile,
     string RawPayload);

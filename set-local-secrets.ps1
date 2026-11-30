@@ -10,15 +10,23 @@
     Another server:
         .\set-local-secrets.ps1 -Server "localhost\SQLEXPRESS" -User myuser -Password 'secret'
 
+    Also turn on the billing feed (the local SFTP server: docker compose --profile billing up -d),
+    with SFTP_PASSWORD from .env:
+        .\set-local-secrets.ps1 -Password '<your sa password>' -SftpPassword '<your SFTP password>'
+
     Check what's stored:
         dotnet user-secrets list --project src/Services/SyncHub.Worker
 #>
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingPlainTextForPassword', 'Password',
     Justification = 'The local Docker sa password goes into a plain-text connection string in user secrets; a SecureString would be converted straight back.')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingPlainTextForPassword', 'SftpPassword',
+    Justification = 'The local Docker SFTP password is stored as plain text in user secrets, where the worker reads it.')]
 param(
     [string]$Server = "localhost,14333",
     [string]$User = "sa",
-    [Parameter(Mandatory = $true)][string]$Password
+    [Parameter(Mandatory = $true)][string]$Password,
+    # Optional: also enable the worker's billing feed against the local SFTP server
+    [string]$SftpPassword
 )
 
 $ErrorActionPreference = "Stop"
@@ -37,6 +45,10 @@ $secrets = @(
     @{ Project = "src/Services/SyncHub.SupportApi"; Key = "ConnectionStrings:SyncHub";   Value = (Conn "SyncHub" "SyncHub.SupportApi") },
     @{ Project = "src/Mocks/CorpDirectory.Api";  Key = "ConnectionStrings:Directory"; Value = (Conn "CorpDirectory" "CorpDirectory.Api") }
 )
+if ($SftpPassword) {
+    $secrets += @{ Project = "src/Services/SyncHub.Worker"; Key = "BillingFeed:Password"; Value = $SftpPassword }
+    $secrets += @{ Project = "src/Services/SyncHub.Worker"; Key = "BillingFeed:Enabled";  Value = "true" }
+}
 
 foreach ($s in $secrets) {
     dotnet user-secrets set $s.Key $s.Value --project (Join-Path $PSScriptRoot $s.Project) | Out-Null

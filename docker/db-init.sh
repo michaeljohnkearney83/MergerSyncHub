@@ -18,6 +18,11 @@ else
     done
 fi
 
+# The billing objects are created only if missing, so they're applied on every start too: an existing
+# database picks them up without the setup scripts wiping its data.
+echo "db-init: 08_billing.sql"
+run -I -i /scripts/08_billing.sql
+
 # The reporting login is safe to re-apply on every start (it only creates or resets the login),
 # so a password changed in .env takes effect on the next `docker compose up`.
 if [ -n "${REPORTING_SQL_PASSWORD:-}" ]; then

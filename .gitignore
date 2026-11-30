@@ -31,3 +31,6 @@ signing-key.pem
 *.pbix
 **/.pbi/cache.abf
 **/.pbi/localSettings.json
+
+# Local SFTP server's folders (docker-compose finance-sftp): test exports land here
+/sftp/

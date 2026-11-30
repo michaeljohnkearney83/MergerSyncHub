@@ -32,9 +32,15 @@ export function StatusBadge({ status }: { status: string }) {
   return <span className={`badge badge-${toneFor[status] ?? 'muted'}`}>{labelFor[status] ?? status}</span>
 }
 
-/** A small tag naming the source firm. */
+const sourceLabel: Record<string, string> = {
+  FirmA: 'Firm A · UK',
+  FirmB: 'Firm B · US',
+  FirmABilling: 'Firm A · Finance',
+}
+
+/** A small tag naming the source system (a firm's practice management system, or its finance feed). */
 export function SourceTag({ source }: { source: string }) {
-  return <span className={`source source-${source.toLowerCase()}`}>{source === 'FirmA' ? 'Firm A · UK' : source === 'FirmB' ? 'Firm B · US' : source}</span>
+  return <span className={`source source-${source.toLowerCase()}`}>{sourceLabel[source] ?? source}</span>
 }
 
 /** A titled card with optional action buttons in its header. */

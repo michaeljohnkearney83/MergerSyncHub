@@ -46,6 +46,15 @@ public sealed record EntitySyncResult(
     string Entity, int? SourceTotal, int Read, int Staged, int Inserted, int Updated, int Failed);
 
 /// <summary>
+/// One processed export file, for ops.FileIngest: the audit trail and the "loaded once" ledger. Status is
+/// <c>Loaded</c> or <c>Rejected</c>; FileHash is the content's SHA-256, or null if the file was refused before download.
+/// </summary>
+public sealed record FileIngestRecord(
+    string Source, string FileName, byte[]? FileHash, long SizeBytes, long? SyncRunId, string Status,
+    string? ExportId = null, int? DeclaredCount = null, int BillsRead = 0, int BillsLoaded = 0, int BillsRejected = 0,
+    string? Error = null);
+
+/// <summary>
 /// All SyncHub database access for the worker. Stored procedures do the set-based
 /// work; this class keeps the C# side thin and parameterised.
 /// </summary>
@@ -201,6 +210,42 @@ public sealed class SyncHubRepository(SqlConnectionFactory connections)
         return matters.Count;
     }
 
+    /// <summary>Writes mapped bills to stg.Bill with SqlBulkCopy, tagged with the run id the merge will read.</summary>
+    /// <returns>The number of rows staged.</returns>
+    public async Task<int> BulkStageBillsAsync(long syncRunId, IReadOnlyCollection<StagedBill> bills, CancellationToken ct)
+    {
+        if (bills.Count == 0) return 0;
+
+        var table = new DataTable();
+        table.Columns.Add("SyncRunId", typeof(long));
+        table.Columns.Add("Source", typeof(string));
+        table.Columns.Add("SourceBillKey", typeof(string));
+        table.Columns.Add("MatterSource", typeof(string));
+        table.Columns.Add("SourceMatterKey", typeof(string));
+        table.Columns.Add("BillNumber", typeof(string));
+        table.Columns.Add("BillDate", typeof(DateTime));
+        table.Columns.Add("Currency", typeof(string));
+        table.Columns.Add("FeesAmount", typeof(decimal));
+        table.Columns.Add("DisbursementsAmount", typeof(decimal));
+        table.Columns.Add("TaxAmount", typeof(decimal));
+        table.Columns.Add("TotalAmount", typeof(decimal));
+        table.Columns.Add("AmountPaid", typeof(decimal));
+        table.Columns.Add("Status", typeof(string));
+        table.Columns.Add("SourceModifiedUtc", typeof(DateTime));
+        table.Columns.Add("SourceFile", typeof(string));
+        table.Columns.Add("RawPayload", typeof(string));
+
+        foreach (var b in bills)
+        {
+            table.Rows.Add(syncRunId, b.Source, b.SourceBillKey, b.MatterSource, b.SourceMatterKey, b.BillNumber,
+                b.BillDate, b.Currency, b.FeesAmount, b.DisbursementsAmount, b.TaxAmount, b.TotalAmount, b.AmountPaid,
+                b.Status, b.SourceModifiedUtc, (object?)b.SourceFile ?? DBNull.Value, b.RawPayload);
+        }
+
+        await BulkCopyAsync("stg.Bill", table, ct);
+        return bills.Count;
+    }
+
     /// <summary>Bulk-inserts a table into staging in one batch, mapping columns by name so identity and default columns are left to SQL Server.</summary>
     private async Task BulkCopyAsync(string destination, DataTable table, CancellationToken ct)
     {
@@ -241,6 +286,59 @@ public sealed class SyncHubRepository(SqlConnectionFactory connections)
         await using var conn = connections.Create(Db);
         return await conn.QuerySingleAsync<MergeResult>(proc, new { SyncRunId = syncRunId, IsReplay = isReplay },
             commandType: CommandType.StoredProcedure, commandTimeout: LongCommandTimeoutSeconds);
+    }
+
+    /// <summary>
+    /// Merges one run's staged bills into core.Bill: set-based, idempotent, and newer-wins on every load (the
+    /// finance export stamps UTC, so a late or re-sent file can't overwrite newer figures). Bills whose matter
+    /// isn't in the hub become OrphanBill dead letters.
+    /// </summary>
+    /// <returns>Bills inserted, updated, and failed (orphans).</returns>
+    public async Task<MergeResult> MergeBillsAsync(long syncRunId)
+    {
+        await using var conn = connections.Create(Db);
+        return await conn.QuerySingleAsync<MergeResult>("core.usp_MergeBills", new { SyncRunId = syncRunId },
+            commandType: CommandType.StoredProcedure, commandTimeout: LongCommandTimeoutSeconds);
+    }
+
+    /// <summary>Queues orphan bills for replay once their matter has arrived in the hub.</summary>
+    /// <returns>How many were queued.</returns>
+    public async Task<int> RequeueOrphanBillsAsync(string source, string matterSource)
+    {
+        await using var conn = connections.Create(Db);
+        return await conn.QuerySingleAsync<int>("ops.usp_RequeueOrphanBills",
+            new { Source = Ansi(source, 20), MatterSource = Ansi(matterSource, 20) }, commandType: CommandType.StoredProcedure);
+    }
+
+    /// <summary>Closes a dead letter whose record is now tracked under a different key (a bill given its bill number by support).</summary>
+    public async Task SupersedeDeadLetterAsync(long deadLetterId, string note)
+    {
+        await using var conn = connections.Create(Db);
+        await conn.ExecuteAsync("ops.usp_SupersedeDeadLetter", new { DeadLetterId = deadLetterId, Note = Truncate(note, 1000) },
+            commandType: CommandType.StoredProcedure);
+    }
+
+    /// <summary>Whether a file with exactly this content has already been loaded (a renamed copy counts).</summary>
+    public async Task<bool> IsFileLoadedAsync(string source, byte[] fileHash)
+    {
+        await using var conn = connections.Create(Db);
+        return await conn.QuerySingleAsync<bool>("ops.usp_IsFileLoaded",
+            new { Source = Ansi(source, 20), FileHash = fileHash }, commandType: CommandType.StoredProcedure);
+    }
+
+    /// <summary>Records a processed file in ops.FileIngest.</summary>
+    public async Task RecordFileIngestAsync(FileIngestRecord file)
+    {
+        await using var conn = connections.Create(Db);
+        await conn.ExecuteAsync("ops.usp_RecordFileIngest",
+            new
+            {
+                Source = Ansi(file.Source, 20), FileName = Truncate(file.FileName, 260), file.FileHash, file.SizeBytes,
+                file.SyncRunId, Status = Ansi(file.Status, 20), file.ExportId, file.DeclaredCount,
+                file.BillsRead, file.BillsLoaded, file.BillsRejected,
+                Error = file.Error is null ? null : Truncate(file.Error, 2000)
+            },
+            commandType: CommandType.StoredProcedure);
     }
 
     /* ---------------- Health snapshot (monitoring) ---------------- */
@@ -339,4 +437,10 @@ public sealed class SyncHubRepository(SqlConnectionFactory connections)
 
     /// <summary>Shortens text to a column's maximum length so a long error message can't fail the insert.</summary>
     private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];
+
+    /// <summary>
+    /// A varchar parameter. Dapper sends strings as nvarchar by default, and comparing nvarchar with a varchar
+    /// column makes SQL Server convert the column, so it scans instead of seeking.
+    /// </summary>
+    private static DbString Ansi(string value, int length) => new() { Value = value, IsAnsi = true, Length = length };
 }

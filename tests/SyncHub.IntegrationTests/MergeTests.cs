@@ -133,6 +133,89 @@ public sealed class MergeTests(SqlServerFixture sql)
         Assert.Equal("ExplainedByExceptions", row.Status);
     }
 
+    /* ---------------- Bills (core.usp_MergeBills, 08_billing.sql) ---------------- */
+
+    /// <summary>Puts one client and one matter in the hub for a test source, so bills have a matter to belong to.</summary>
+    private async Task AddMatterAsync(string matterSource, string matterKey)
+    {
+        var repo = Repository();
+        var runId = await repo.StartRunAsync(matterSource, "Scheduled", Guid.NewGuid());
+        await repo.BulkStageClientsAsync(runId, [Client(matterSource, "C-" + matterKey, "Billed Client Ltd", new DateTime(2026, 1, 1))], CancellationToken.None);
+        await repo.MergeAsync(Entities.Client, runId);
+        await repo.BulkStageMattersAsync(runId, [new StagedMatter(matterSource, matterKey, "C-" + matterKey, "M/" + matterKey,
+            null, null, null, null, null, IsOpen: true, new DateTime(2026, 1, 1), "{}")], CancellationToken.None);
+        await repo.MergeAsync(Entities.Matter, runId);
+        await repo.CompleteRunAsync(runId, "Succeeded", null);
+    }
+
+    /// <summary>A valid mapped bill (fees only, unpaid), as BillMapper would produce it.</summary>
+    private static StagedBill Bill(string source, string matterSource, string matterKey, string number, decimal total, DateTime modifiedUtc) =>
+        new(source, number, matterSource, matterKey, number, new DateTime(2026, 11, 28), "GBP",
+            total, 0m, 0m, total, 0m, "Issued", modifiedUtc, "test.xml", "{}");
+
+    /// <summary>Stage bills in a new run and merge them, the way BillingFeedService does for one file.</summary>
+    private async Task<MergeResult> LoadBillsAsync(params StagedBill[] bills)
+    {
+        var repo = Repository();
+        var runId = await repo.StartRunAsync(bills[0].Source, "Scheduled", Guid.NewGuid());
+        await repo.BulkStageBillsAsync(runId, bills, CancellationToken.None);
+        var result = await repo.MergeBillsAsync(runId);
+        await repo.CompleteRunAsync(runId, "Succeeded", null);
+        return result;
+    }
+
+    [Fact]
+    public async Task Loading_the_same_bill_twice_changes_nothing_the_second_time()
+    {
+        var (source, matters) = (SqlServerFixture.NewSource(), SqlServerFixture.NewSource());
+        await AddMatterAsync(matters, "M1");
+        var bill = Bill(source, matters, "M1", "INV-1", 1260m, new DateTime(2026, 11, 30, 22, 0, 0));
+
+        var first = await LoadBillsAsync(bill);
+        var second = await LoadBillsAsync(bill);
+
+        Assert.Equal((1, 0, 0), (first.Inserted, first.Updated, first.Failed));
+        Assert.Equal((0, 0, 0), (second.Inserted, second.Updated, second.Failed));
+    }
+
+    [Fact]
+    public async Task An_older_bill_never_overwrites_a_newer_one_even_on_a_scheduled_load()
+    {
+        // The finance export stamps UTC, so newer-wins is safe on every load (unlike Firm A's local time).
+        // It protects against a late or re-sent file overwriting newer figures.
+        var (source, matters) = (SqlServerFixture.NewSource(), SqlServerFixture.NewSource());
+        await AddMatterAsync(matters, "M1");
+        await LoadBillsAsync(Bill(source, matters, "M1", "INV-1", 1500m, new DateTime(2026, 12, 1, 22, 0, 0)));
+
+        var stale = await LoadBillsAsync(Bill(source, matters, "M1", "INV-1", 1260m, new DateTime(2026, 11, 30, 22, 0, 0)));
+
+        Assert.Equal(0, stale.Updated);
+        await using var conn = new SqlConnection(sql.SyncHubConnectionString);
+        Assert.Equal(1500m, await conn.QuerySingleAsync<decimal>(
+            "SELECT TotalAmount FROM core.Bill WHERE Source = @source AND SourceBillKey = 'INV-1'", new { source }));
+    }
+
+    [Fact]
+    public async Task A_bill_for_an_unknown_matter_waits_and_is_requeued_when_the_matter_arrives()
+    {
+        var (source, matters) = (SqlServerFixture.NewSource(), SqlServerFixture.NewSource());
+        var repo = Repository();
+
+        var result = await LoadBillsAsync(Bill(source, matters, "M9", "INV-9", 100m, new DateTime(2026, 11, 30)));
+        Assert.Equal((0, 1), (result.Inserted, result.Failed));
+        Assert.Equal(0, await repo.RequeueOrphanBillsAsync(source, matters));   // matter still missing: stays put
+
+        await AddMatterAsync(matters, "M9");
+        Assert.Equal(1, await repo.RequeueOrphanBillsAsync(source, matters));
+
+        await using var conn = new SqlConnection(sql.SyncHubConnectionString);
+        var (errorType, status, related) = await conn.QuerySingleAsync<(string, string, string)>("""
+            SELECT ErrorType, Status, RelatedMatterKey FROM ops.DeadLetter
+             WHERE Source = @source AND Entity = 'Bill' AND SourceKey = 'INV-9'
+            """, new { source });
+        Assert.Equal(("OrphanBill", "ReplayRequested", "M9"), (errorType, status, related));
+    }
+
     private sealed class ReconciliationRow
     {
         public string Source { get; init; } = "";

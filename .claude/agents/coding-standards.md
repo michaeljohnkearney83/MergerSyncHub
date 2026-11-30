@@ -64,6 +64,13 @@ Each rule is **[B] Blocking** (the push fails) or **[A] Advisory** (reported, pu
 - [A] US spelling in UI text, comments or docs (`color`, `normalize`, `initialize`): the project uses UK English.
 - [A] New behaviour without tests where `tests/SyncHub.Tests` covers the area (mappers, matching, time conversion).
 
+### File feeds (`Sources/Billing`, `BillingFeedService`, `SftpBillingFileStore`)
+- [B] XML read without `DtdProcessing.Prohibit` and a null `XmlResolver` (XXE).
+- [B] A remote file moved, archived or deleted before the database work for it has committed.
+- [B] Money stored or compared as `float`/`double`, or a total compared with a tolerance instead of exactly.
+- [A] A business-rule failure that rejects the whole file (it should dead-letter that record), or a contract
+  failure (schema, control totals) that loads part of a file (it should reject the whole file).
+
 ### PowerShell and CI (`*.ps1`, `.github/workflows/`, `PSScriptAnalyzerSettings.psd1`)
 - [B] A rule added to `ExcludeRules` in `PSScriptAnalyzerSettings.psd1` to silence one script: suppress it on that
   parameter or function with `SuppressMessageAttribute` and a `Justification` instead.

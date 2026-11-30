@@ -28,7 +28,8 @@ $scripts = @(
     "03_synchub_schema.sql",
     "04_synchub_procedures.sql",
     "05_reporting.sql",
-    "06_directory.sql"
+    "06_directory.sql",
+"08_billing.sql"
 )
 
 foreach ($script in $scripts) {
