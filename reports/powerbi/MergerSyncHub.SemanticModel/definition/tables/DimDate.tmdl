@@ -18,6 +18,8 @@ table DimDate
 		summarizeBy: none
 		sourceColumn: Date
 
+		annotation UnderlyingDateTimeDataType = Date
+
 	column Year
 		dataType: int64
 		lineageTag: c19c6a94-d866-4928-84d5-606179f9ef85

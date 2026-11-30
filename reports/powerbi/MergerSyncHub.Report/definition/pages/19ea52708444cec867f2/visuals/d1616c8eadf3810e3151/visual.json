@@ -1,0 +1,138 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.14.0/schema.json",
+  "name": "d1616c8eadf3810e3151",
+  "position": {
+    "x": 149.39481268011525,
+    "y": 355.96541786743512,
+    "z": 8,
+    "height": 507.20461095100859,
+    "width": 486.91642651296826,
+    "tabOrder": 8
+  },
+  "visual": {
+    "visualType": "clusteredBarChart",
+    "query": {
+      "queryState": {
+        "Category": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "DimPracticeArea"
+                    }
+                  },
+                  "Property": "PracticeArea"
+                }
+              },
+              "queryRef": "DimPracticeArea.PracticeArea",
+              "nativeQueryRef": "PracticeArea",
+              "active": true
+            }
+          ]
+        },
+        "Series": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "DimFirm"
+                    }
+                  },
+                  "Property": "FirmName"
+                }
+              },
+              "queryRef": "DimFirm.FirmName",
+              "nativeQueryRef": "FirmName"
+            }
+          ]
+        },
+        "Y": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Measures"
+                    }
+                  },
+                  "Property": "Total Matters"
+                }
+              },
+              "queryRef": "_Measures.Total Matters",
+              "nativeQueryRef": "Total Matters"
+            }
+          ]
+        }
+      },
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Measure": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "_Measures"
+                  }
+                },
+                "Property": "Total Matters"
+              }
+            },
+            "direction": "Ascending"
+          }
+        ]
+      }
+    },
+    "drillFilterOtherVisuals": true
+  },
+  "filterConfig": {
+    "filters": [
+      {
+        "name": "a2af8fbe26f6b10b6177",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "DimPracticeArea"
+              }
+            },
+            "Property": "PracticeArea"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "68f015f2a82d9623625f",
+        "field": {
+          "Measure": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "_Measures"
+              }
+            },
+            "Property": "Total Matters"
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "2223a1257b5d310d1fd8",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "DimFirm"
+              }
+            },
+            "Property": "FirmName"
+          }
+        },
+        "type": "Categorical"
+      }
+    ]
+  }
+}

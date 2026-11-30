@@ -11,7 +11,7 @@ model Model
 
 annotation __PBI_TimeIntelligenceEnabled = 0
 
-annotation PBI_ProTooling = ["MCP-PBIModeling"]
+annotation PBI_ProTooling = ["MCP-PBIModeling","DevMode"]
 
 annotation PBI_QueryOrder = ["DimDate","DimFirm","DimPracticeArea","DimClient","FactMatter","FactDataQualityDaily","UserFirmAccess","SqlServer","SqlDatabase"]
 

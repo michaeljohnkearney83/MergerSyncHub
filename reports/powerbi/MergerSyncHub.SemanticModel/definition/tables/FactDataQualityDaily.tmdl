@@ -9,6 +9,8 @@ table FactDataQualityDaily
 		summarizeBy: none
 		sourceColumn: SnapshotDate
 
+		annotation UnderlyingDateTimeDataType = Date
+
 	column FirmKey
 		dataType: int64
 		isHidden
