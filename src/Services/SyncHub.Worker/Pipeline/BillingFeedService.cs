@@ -66,7 +66,9 @@ public sealed class BillingFeedService(
         if (file.SizeBytes > settings.MaxFileSizeBytes)
         {
             var reason = $"File is {file.SizeBytes:N0} bytes; the limit is {settings.MaxFileSizeBytes:N0}. Not downloaded.";
-            logger.LogError("Billing file {FileName} rejected: {Reason}", file.Name, reason);
+            // Warning, not Error: bad input is expected and the BillingFileRejected alert covers it.
+            // Error is kept for loads that fail on our side.
+            logger.LogWarning("Billing file {FileName} rejected: {Reason}", file.Name, reason);
             await repository.RecordFileIngestAsync(new FileIngestRecord(source, file.Name, null, file.SizeBytes, null, "Rejected", Error: reason));
             await files.MoveToFailedAsync(file, ct);
             metrics.FileProcessed(source, "rejected");
@@ -173,7 +175,7 @@ public sealed class BillingFeedService(
     private async Task RejectFileAsync(RemoteFile file, long size, byte[] hash, long runId, BillExportFile export, CancellationToken ct)
     {
         var source = options.Value.Source;
-        logger.LogError("Billing file {FileName} rejected: {Reason}", file.Name, export.RejectionReason);
+        logger.LogWarning("Billing file {FileName} rejected: {Reason}", file.Name, export.RejectionReason);
         await repository.RecordFileIngestAsync(new FileIngestRecord(
             source, file.Name, hash, size, runId, "Rejected", export.Header?.ExportId, export.Header?.DeclaredBillCount,
             Error: export.RejectionReason));

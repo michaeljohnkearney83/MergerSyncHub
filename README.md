@@ -9,7 +9,7 @@
 ![Docker](https://img.shields.io/badge/Docker-compose-2496ED?logo=docker&logoColor=white)
 ![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-1.21-000000?logo=opentelemetry&logoColor=white)
 ![Grafana 12](https://img.shields.io/badge/Grafana-12-F46800?logo=grafana&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-69%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-99%20passing-brightgreen)
 
 A working model of a problem every merged law firm faces: **two practice management systems, one firm.**
 

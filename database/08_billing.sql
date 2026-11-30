@@ -146,8 +146,12 @@ BEGIN
                                         d.FeesAmount, N'|', d.DisbursementsAmount, N'|', d.TaxAmount, N'|',
                                         d.TotalAmount, N'|', d.AmountPaid, N'|', d.Status))
     FROM (
-        SELECT s.*, ROW_NUMBER() OVER (PARTITION BY s.Source, s.SourceBillKey
-                                       ORDER BY s.SourceModifiedUtc DESC, s.StagedBillId DESC) AS rn
+        -- The latest version of each bill in this run (a file shouldn't repeat one, but a replay batch can)
+        SELECT s.Source, s.SourceBillKey, s.MatterSource, s.SourceMatterKey, s.BillNumber, s.BillDate, s.Currency,
+               s.FeesAmount, s.DisbursementsAmount, s.TaxAmount, s.TotalAmount, s.AmountPaid, s.Status,
+               s.SourceModifiedUtc, s.SourceFile, s.RawPayload,
+               ROW_NUMBER() OVER (PARTITION BY s.Source, s.SourceBillKey
+                                  ORDER BY s.SourceModifiedUtc DESC, s.StagedBillId DESC) AS rn
         FROM stg.Bill s
         WHERE s.SyncRunId = @SyncRunId
     ) d
@@ -182,7 +186,9 @@ BEGIN
                           AND dl.Status IN ('New', 'ReplayRequested'));
 
     MERGE core.Bill WITH (HOLDLOCK) AS t
-    USING (SELECT * FROM #src WHERE MatterId IS NOT NULL) AS s
+    USING (SELECT Source, SourceBillKey, MatterId, BillNumber, BillDate, Currency, FeesAmount, DisbursementsAmount,
+                  TaxAmount, TotalAmount, AmountPaid, Status, SourceModifiedUtc, SourceFile, RowHash
+             FROM #src WHERE MatterId IS NOT NULL) AS s
        ON t.Source = s.Source AND t.SourceBillKey = s.SourceBillKey
     WHEN MATCHED AND t.RowHash <> s.RowHash AND s.SourceModifiedUtc >= t.SourceModifiedUtc THEN
         UPDATE SET MatterId = s.MatterId, BillNumber = s.BillNumber, BillDate = s.BillDate, Currency = s.Currency,
